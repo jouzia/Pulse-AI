@@ -1,4 +1,5 @@
 import type {
+  CreateEventRequest,
   DeadLetterListResponse,
   DeadLetterRetryResponse,
   EventListResponse,
@@ -84,6 +85,12 @@ export const api = {
 
   getEvent: (eventId: string) =>
     request<EventResponse>(`events/${encodeURIComponent(eventId)}`),
+
+  createEvent: (payload: CreateEventRequest) =>
+    request<EventResponse>("events", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   getJob: (jobId: string) => request<JobDetailResponse>(`jobs/${encodeURIComponent(jobId)}`),
 

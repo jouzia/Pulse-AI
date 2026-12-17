@@ -320,6 +320,27 @@ once the API is running.
 
 ## Local development
 
+### Option A: Zero-dependency local prototype (no Docker/Postgres/Redis)
+
+```bash
+# Backend (SQLite + in-process async worker + in-memory token bucket)
+cd backend
+python -m venv .venv
+# activate .venv, then:
+pip install -e ".[dev]"
+LOCAL_PROTOTYPE=true DATABASE_URL=sqlite+aiosqlite:///./pulse_local.db REDIS_URL=memory:// uvicorn app.main:app --port 8000
+
+# Frontend (in a second terminal)
+cd frontend
+cp .env.local.example .env.local
+npm install
+npm run dev
+```
+
+On Windows PowerShell, `./run_local.ps1` starts both the API (`:8000`) and dashboard (`:3000`). Use the **Send test event** panel on `/events` to dispatch events, test `409` idempotency, or simulate failures into the Dead Letter Queue.
+
+### Option B: Full Docker Compose stack (Postgres + Redis + Celery)
+
 ```bash
 cp .env.example .env
 cp frontend/.env.local.example frontend/.env.local   # fill in a real key

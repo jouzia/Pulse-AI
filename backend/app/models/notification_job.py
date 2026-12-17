@@ -9,9 +9,9 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    Uuid,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.states import JobStatus, NotificationChannel, enum_values
@@ -37,10 +37,10 @@ class NotificationJob(Base):
     __tablename__ = "notification_jobs"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     event_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("events.id", ondelete="CASCADE"), nullable=False
+        Uuid(as_uuid=True), ForeignKey("events.id", ondelete="CASCADE"), nullable=False
     )
     recipient: Mapped[str] = mapped_column(String(256), nullable=False)
     channel: Mapped[NotificationChannel] = mapped_column(
@@ -53,7 +53,7 @@ class NotificationJob(Base):
         nullable=False,
     )
     template_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("notification_templates.id"),
         nullable=True,
     )

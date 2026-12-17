@@ -16,11 +16,17 @@ class Settings(BaseSettings):
     # App
     environment: str = "development"
     api_key: str = "changeme-dev-key"
+    local_prototype: bool = False
+    local_retry_max_delay_seconds: float = 2.0
 
     # Postgres
     database_url: str = (
         "postgresql+asyncpg://pulse:pulse@localhost:5432/pulse"
     )
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
 
     # Redis
     redis_url: str = "redis://localhost:6379/0"

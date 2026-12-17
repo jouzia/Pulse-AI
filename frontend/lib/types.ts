@@ -112,6 +112,14 @@ export interface OpsOverviewResponse {
   in_process_counters_note: string;
 }
 
+export interface CreateEventRequest {
+  event_id: string;
+  event_type: string;
+  recipient: string;
+  channels: Channel[];
+  data: Record<string, unknown>;
+}
+
 export interface ApiErrorBody {
   error: {
     code: string;
