@@ -121,20 +121,21 @@ def _get_sqlite_lock() -> asyncio.Lock:
     return _sqlite_write_lock
 
 
-async def _get_simulated_failure_mode(job_id: uuid.UUID) -> str | None:
+async def _get_job_event_context(
+    job_id: uuid.UUID,
+) -> tuple[str | None, str | None, dict | None]:
     async with AsyncSessionLocal() as session:
         row = (
             await session.execute(
-                select(Event.payload)
+                select(Event.event_id, Event.event_type, Event.payload)
                 .join(NotificationJob, NotificationJob.event_id == Event.id)
                 .where(NotificationJob.id == job_id)
             )
-        ).scalar_one_or_none()
-        if isinstance(row, dict):
-            mode = row.get("simulate_failure")
-            if isinstance(mode, str):
-                return mode
-    return None
+        ).one_or_none()
+        if row is None:
+            return None, None, None
+        event_key, event_type, payload = row
+        return event_key, event_type, payload if isinstance(payload, dict) else None
 
 
 async def _process_notification_job(
@@ -193,9 +194,11 @@ async def _process_notification_job(
         channel=channel.value
     ).inc()
 
+    event_key, event_type, event_payload = await _get_job_event_context(job_id)
+
     provider = get_provider(channel)
-    if settings.local_prototype:
-        sim_mode = await _get_simulated_failure_mode(job_id)
+    if settings.local_prototype and isinstance(event_payload, dict):
+        sim_mode = event_payload.get("simulate_failure")
         if sim_mode == "always_fail" or (sim_mode == "fail_once" and attempt_number == 1):
             provider = MockProvider(name=provider.name, failure_mode="always_fail")
 
@@ -205,9 +208,13 @@ async def _process_notification_job(
     provider_message_id: str | None
 
     try:
-        result = provider.send(
+        result = await asyncio.to_thread(
+            provider.send,
             recipient=recipient,
             job_id=str(job_id),
+            event_id=event_key,
+            event_type=event_type,
+            payload=event_payload,
         )
     except Exception as exc:  # noqa: BLE001 -- provider boundary
         success = False

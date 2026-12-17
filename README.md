@@ -339,6 +339,8 @@ npm run dev
 
 On Windows PowerShell, `./run_local.ps1` starts both the API (`:8000`) and dashboard (`:3000`). Use the **Send test event** panel on `/events` to dispatch events, test `409` idempotency, or simulate failures into the Dead Letter Queue.
 
+To send **real emails** instead of `mock-email` (keeping mock fallback for SMS/push or when unconfigured), set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` (e.g. a Gmail App Password), and `SMTP_FROM_EMAIL` in `.env`.
+
 ### Option B: Full Docker Compose stack (Postgres + Redis + Celery)
 
 ```bash
