@@ -8,6 +8,7 @@ touching API code.
 """
 
 from celery import Celery
+from kombu import Queue
 from celery.signals import worker_process_init
 
 from app.core.config import get_settings
@@ -40,7 +41,15 @@ celery_app.conf.update(
     # several jobs down with it before Redis notices and redelivers them.
     # This costs some throughput; correctness wins that tradeoff here.
     worker_prefetch_multiplier=1,
+
     task_default_queue="notifications.default",
+
+    task_queues=(
+        Queue("notifications.email"),
+        Queue("notifications.sms"),
+        Queue("notifications.push"),
+        Queue("notifications.default"),
+    ),
     # No time limit today would mean a hung provider call (irrelevant for
     # the current instant, synchronous mock providers, but a real risk
     # once an actual HTTP-based provider is plugged in) could occupy a

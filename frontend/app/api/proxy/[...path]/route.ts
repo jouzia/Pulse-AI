@@ -29,6 +29,9 @@ const API_KEY = process.env.PULSE_API_KEY ?? "";
 
 async function forward(
   req: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> }
+): Promise<NextResponse> {
+  const { path: pathSegments } = await params;
   context: { params: Promise<{ path: string[] }> }
 ): Promise<NextResponse> {
   const { path: pathSegments } = await context.params;
