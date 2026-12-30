@@ -97,6 +97,7 @@ async def create_event(db: AsyncSession, payload: EventCreateRequest) -> EventRe
             constraint == "uq_job_event_channel"
             or "uq_job_event_channel" in str(orig)
             or "uq_job_event_channel" in str(exc)
+            or "notification_jobs.event_id, notification_jobs.channel" in str(orig)
         ):
             raise JobAlreadyExistsError(
                 "A notification job for this event and channel already exists."

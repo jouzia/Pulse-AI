@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 import structlog
 from fastapi import FastAPI, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -7,6 +9,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from redis.asyncio import Redis
 from sqlalchemy import func, select, text
 
+import app.models as _models  # noqa: F401 -- registers tables on Base.metadata
 from app.api.v1.dead_letter import router as dead_letter_router
 from app.api.v1.events import router as events_router
 from app.api.v1.jobs import router as jobs_router
@@ -15,9 +18,12 @@ from app.core import metrics
 from app.core.config import get_settings
 from app.core.exceptions import PulseError
 from app.core.logging import configure_logging
+from app.core.rate_limiter import get_rate_limiter
 from app.core.states import JobStatus, NotificationChannel
-from app.db.session import AsyncSessionLocal
+from app.db.base import Base
+from app.db.session import AsyncSessionLocal, engine
 from app.models.notification_job import NotificationJob
+from app.workers.dispatch import cancel_local_tasks
 
 # Bug found in Phase 6 audit: configure_logging() was previously only ever
 # invoked for Celery workers (via the worker_process_init signal in
@@ -32,10 +38,28 @@ configure_logging()
 settings = get_settings()
 logger = structlog.get_logger(__name__)
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if settings.local_prototype or settings.is_sqlite:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        logger.info(
+            "local_prototype_ready",
+            database_url=settings.database_url,
+            local_prototype=settings.local_prototype,
+        )
+    yield
+    if settings.local_prototype:
+        await cancel_local_tasks()
+        await get_rate_limiter().aclose()
+        await engine.dispose()
+
+
 app = FastAPI(
     title="Pulse",
     description="Event-driven notification infrastructure.",
     version="0.2.0",
+    lifespan=lifespan,
 )
 
 app.include_router(events_router, prefix="/api/v1")
@@ -120,18 +144,28 @@ async def ready() -> JSONResponse:
     except Exception:
         checks["postgres"] = False
 
-    try:
-        redis_client = Redis.from_url(settings.redis_url)
-        await redis_client.ping()
-        await redis_client.aclose()
+    if settings.local_prototype:
         checks["redis"] = True
-    except Exception:
-        checks["redis"] = False
+    else:
+        try:
+            redis_client = Redis.from_url(settings.redis_url)
+            await redis_client.ping()
+            await redis_client.aclose()
+            checks["redis"] = True
+        except Exception:
+            checks["redis"] = False
 
     all_ok = all(checks.values())
+    payload: dict[str, object] = {
+        "status": "ok" if all_ok else "unavailable",
+        "checks": checks,
+    }
+    if settings.local_prototype:
+        payload["mode"] = "local_prototype"
+
     return JSONResponse(
         status_code=200 if all_ok else 503,
-        content={"status": "ok" if all_ok else "unavailable", "checks": checks},
+        content=payload,
     )
 
 

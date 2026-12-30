@@ -16,11 +16,17 @@ class Settings(BaseSettings):
     # App
     environment: str = "development"
     api_key: str = "changeme-dev-key"
+    local_prototype: bool = False
+    local_retry_max_delay_seconds: float = 2.0
 
     # Postgres
     database_url: str = (
         "postgresql+asyncpg://pulse:pulse@localhost:5432/pulse"
     )
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
 
     # Redis
     redis_url: str = "redis://localhost:6379/0"
@@ -34,6 +40,23 @@ class Settings(BaseSettings):
 
     # Logging
     log_level: str = "INFO"
+
+    # Real Email (SMTP) -- optional; falls back to mock-email if unset
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+    smtp_timeout_seconds: float = 10.0
+
+    @property
+    def smtp_configured(self) -> bool:
+        return bool(
+            self.smtp_host.strip()
+            and (self.smtp_from_email.strip() or self.smtp_username.strip())
+        )
 
 
 @lru_cache

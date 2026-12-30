@@ -19,5 +19,13 @@ class ProviderResult:
 class NotificationProvider:
     name: str = "base"
 
-    def send(self, *, recipient: str, job_id: str) -> ProviderResult:
+    def send(
+        self,
+        *,
+        recipient: str,
+        job_id: str,
+        event_id: str | None = None,
+        event_type: str | None = None,
+        payload: dict | None = None,
+    ) -> ProviderResult:
         raise NotImplementedError

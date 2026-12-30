@@ -133,10 +133,44 @@ class RateLimiter:
             self._script = None
 
 
-_rate_limiter: RateLimiter | None = None
+class InMemoryRateLimiter:
+    """
+    In-process token bucket fallback for local prototype mode (no Redis).
+    Mirrors RateLimiter's algorithm and interface; since allow() performs no
+    awaits during the read-refill-write step, it is atomic on a single loop.
+    """
+
+    def __init__(self, limits_per_minute: dict[NotificationChannel, int]) -> None:
+        self._limits = limits_per_minute
+        self._buckets: dict[str, tuple[float, float]] = {}
+
+    async def allow(self, channel: NotificationChannel) -> bool:
+        capacity = self._limits.get(channel)
+        if not capacity or capacity <= 0:
+            return True
+
+        now = time.time()
+        refill_rate = capacity / 60.0
+        key = channel.value
+        tokens, last_refill = self._buckets.get(key, (float(capacity), now))
+        elapsed = max(0.0, now - last_refill)
+        tokens = min(float(capacity), tokens + elapsed * refill_rate)
+
+        if tokens >= 1.0:
+            self._buckets[key] = (tokens - 1.0, now)
+            return True
+
+        self._buckets[key] = (tokens, now)
+        return False
+
+    async def aclose(self) -> None:
+        return None
 
 
-def get_rate_limiter() -> RateLimiter:
+_rate_limiter: RateLimiter | InMemoryRateLimiter | None = None
+
+
+def get_rate_limiter() -> RateLimiter | InMemoryRateLimiter:
     """
     Process-wide singleton for the *configuration* (limits, URL) -- but
     see _get_client above: the actual Redis connection inside it is
@@ -145,12 +179,16 @@ def get_rate_limiter() -> RateLimiter:
     global _rate_limiter
     if _rate_limiter is None:
         settings = get_settings()
-        _rate_limiter = RateLimiter(
-            redis_url=settings.redis_url,
-            limits_per_minute={
-                NotificationChannel.EMAIL: settings.rate_limit_email_per_minute,
-                NotificationChannel.SMS: settings.rate_limit_sms_per_minute,
-                NotificationChannel.PUSH: settings.rate_limit_push_per_minute,
-            },
-        )
+        limits = {
+            NotificationChannel.EMAIL: settings.rate_limit_email_per_minute,
+            NotificationChannel.SMS: settings.rate_limit_sms_per_minute,
+            NotificationChannel.PUSH: settings.rate_limit_push_per_minute,
+        }
+        if settings.local_prototype or settings.redis_url.startswith("memory://"):
+            _rate_limiter = InMemoryRateLimiter(limits_per_minute=limits)
+        else:
+            _rate_limiter = RateLimiter(
+                redis_url=settings.redis_url,
+                limits_per_minute=limits,
+            )
     return _rate_limiter

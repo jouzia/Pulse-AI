@@ -33,7 +33,15 @@ class MockProvider(NotificationProvider):
         self.fail_count = fail_count
         self._calls = 0
 
-    def send(self, *, recipient: str, job_id: str) -> ProviderResult:
+    def send(
+        self,
+        *,
+        recipient: str,
+        job_id: str,
+        event_id: str | None = None,
+        event_type: str | None = None,
+        payload: dict | None = None,
+    ) -> ProviderResult:
         self._calls += 1
 
         if self.failure_mode == "always_fail":

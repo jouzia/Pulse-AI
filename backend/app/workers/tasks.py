@@ -37,11 +37,14 @@ from app.core.states import (
     assert_job_transition,
 )
 from app.core import metrics
+from app.core.config import get_settings
 from app.core.rate_limiter import get_rate_limiter
 from app.db.session import AsyncSessionLocal, engine
 from app.models.dead_letter_job import DeadLetterJob
+from app.models.event import Event
 from app.models.notification_delivery import NotificationDelivery
 from app.models.notification_job import NotificationJob
+from app.providers.mock import MockProvider
 from app.providers.registry import get_provider
 from app.workers.celery_app import celery_app
 from app.workers.dispatch import enqueue_notification_job
@@ -101,6 +104,40 @@ async def _run_and_dispose(job_id: uuid.UUID, channel: NotificationChannel) -> N
 RATE_LIMIT_RETRY_DELAY_SECONDS = 2.0
 
 
+def _ensure_utc(dt: datetime) -> datetime:
+    """SQLite stores timestamps without tzinfo; normalize before subtracting UTC `now`."""
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+_sqlite_write_lock: asyncio.Lock | None = None
+_sqlite_lock_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _get_sqlite_lock() -> asyncio.Lock:
+    global _sqlite_write_lock, _sqlite_lock_loop
+    loop = asyncio.get_running_loop()
+    if _sqlite_write_lock is None or _sqlite_lock_loop is not loop:
+        _sqlite_write_lock = asyncio.Lock()
+        _sqlite_lock_loop = loop
+    return _sqlite_write_lock
+
+
+async def _get_job_event_context(
+    job_id: uuid.UUID,
+) -> tuple[str | None, str | None, dict | None]:
+    async with AsyncSessionLocal() as session:
+        row = (
+            await session.execute(
+                select(Event.event_id, Event.event_type, Event.payload)
+                .join(NotificationJob, NotificationJob.event_id == Event.id)
+                .where(NotificationJob.id == job_id)
+            )
+        ).one_or_none()
+        if row is None:
+            return None, None, None
+        event_key, event_type, payload = row
+        return event_key, event_type, payload if isinstance(payload, dict) else None
+
+
 async def _process_notification_job(
     job_id: uuid.UUID,
     channel: NotificationChannel,
@@ -136,7 +173,13 @@ async def _process_notification_job(
 
         return
 
-    claim = await _claim_job(job_id)
+    settings = get_settings()
+
+    if settings.is_sqlite:
+        async with _get_sqlite_lock():
+            claim = await _claim_job(job_id)
+    else:
+        claim = await _claim_job(job_id)
 
     if claim is None:
         logger.info(
@@ -151,7 +194,13 @@ async def _process_notification_job(
         channel=channel.value
     ).inc()
 
+    event_key, event_type, event_payload = await _get_job_event_context(job_id)
+
     provider = get_provider(channel)
+    if settings.local_prototype and isinstance(event_payload, dict):
+        sim_mode = event_payload.get("simulate_failure")
+        if sim_mode == "always_fail" or (sim_mode == "fail_once" and attempt_number == 1):
+            provider = MockProvider(name=provider.name, failure_mode="always_fail")
 
     start = datetime.now(timezone.utc)
 
@@ -159,9 +208,13 @@ async def _process_notification_job(
     provider_message_id: str | None
 
     try:
-        result = provider.send(
+        result = await asyncio.to_thread(
+            provider.send,
             recipient=recipient,
             job_id=str(job_id),
+            event_id=event_key,
+            event_type=event_type,
+            payload=event_payload,
         )
     except Exception as exc:  # noqa: BLE001 -- provider boundary
         success = False
@@ -192,14 +245,25 @@ async def _process_notification_job(
         error=error_message,
     )
 
-    await _record_outcome(
-        job_id=job_id,
-        channel=channel,
-        provider_name=provider.name,
-        success=success,
-        provider_message_id=provider_message_id,
-        error_message=error_message,
-    )
+    if settings.is_sqlite:
+        async with _get_sqlite_lock():
+            await _record_outcome(
+                job_id=job_id,
+                channel=channel,
+                provider_name=provider.name,
+                success=success,
+                provider_message_id=provider_message_id,
+                error_message=error_message,
+            )
+    else:
+        await _record_outcome(
+            job_id=job_id,
+            channel=channel,
+            provider_name=provider.name,
+            success=success,
+            provider_message_id=provider_message_id,
+            error_message=error_message,
+        )
 
 
 async def _claim_job(
@@ -335,7 +399,7 @@ async def _record_outcome(
                 metrics.notification_delivery_duration_seconds.labels(
                     channel=channel.value
                 ).observe(
-                    (now - job.created_at).total_seconds()
+                    (now - _ensure_utc(job.created_at)).total_seconds()
                 )
 
             else:

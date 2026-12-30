@@ -32,6 +32,9 @@ async function forward(
   { params }: { params: Promise<{ path: string[] }> }
 ): Promise<NextResponse> {
   const { path: pathSegments } = await params;
+  context: { params: Promise<{ path: string[] }> }
+): Promise<NextResponse> {
+  const { path: pathSegments } = await context.params;
   const path = pathSegments.join("/");
   const search = req.nextUrl.search;
   const url = `${BACKEND_URL}/api/v1/${path}${search}`;

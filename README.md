@@ -1,5 +1,4 @@
 # Pulse AI
-
 ### Event-Driven Notification Infrastructure
 
 Pulse is an event-driven notification infrastructure service built with
@@ -320,6 +319,29 @@ Full request/response schemas: `/docs` (FastAPI's generated OpenAPI UI)
 once the API is running.
 
 ## Local development
+
+### Option A: Zero-dependency local prototype (no Docker/Postgres/Redis)
+
+```bash
+# Backend (SQLite + in-process async worker + in-memory token bucket)
+cd backend
+python -m venv .venv
+# activate .venv, then:
+pip install -e ".[dev]"
+LOCAL_PROTOTYPE=true DATABASE_URL=sqlite+aiosqlite:///./pulse_local.db REDIS_URL=memory:// uvicorn app.main:app --port 8000
+
+# Frontend (in a second terminal)
+cd frontend
+cp .env.local.example .env.local
+npm install
+npm run dev
+```
+
+On Windows PowerShell, `./run_local.ps1` starts both the API (`:8000`) and dashboard (`:3000`). Use the **Send test event** panel on `/events` to dispatch events, test `409` idempotency, or simulate failures into the Dead Letter Queue.
+
+To send **real emails** instead of `mock-email` (keeping mock fallback for SMS/push or when unconfigured), set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` (e.g. a Gmail App Password), and `SMTP_FROM_EMAIL` in `.env`.
+
+### Option B: Full Docker Compose stack (Postgres + Redis + Celery)
 
 ```bash
 cp .env.example .env

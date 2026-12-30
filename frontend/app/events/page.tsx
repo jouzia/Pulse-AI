@@ -7,6 +7,7 @@ import type { ApiResult } from "@/lib/api";
 import { LoadingBlock, EmptyBlock, UnavailableBlock, ErrorBlock } from "@/components/StateBlock";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Pagination } from "@/components/Pagination";
+import { SendEventForm } from "@/components/SendEventForm";
 import type { EventListResponse, EventStatus } from "@/lib/types";
 
 const PAGE_SIZE = 25;
@@ -24,6 +25,8 @@ export default function EventsPage() {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<string>("");
   const [eventType, setEventType] = useState<string>("");
+  const [showSendForm, setShowSendForm] = useState<boolean>(true);
+  const [reloadTick, setReloadTick] = useState<number>(0);
   const [result, setResult] = useState<ApiResult<EventListResponse> | null>(null);
 
   useEffect(() => {
@@ -42,17 +45,44 @@ export default function EventsPage() {
     return () => {
       cancelled = true;
     };
-  }, [page, status, eventType]);
+  }, [page, status, eventType, reloadTick]);
 
   return (
     <div className="max-w-5xl">
-      <header className="mb-6">
-        <h1 className="text-lg font-medium text-text-primary">Events</h1>
-        <p className="text-sm text-text-secondary">
-          All events received via POST /api/v1/events, filterable by status and
-          event type.
-        </p>
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-medium text-text-primary">Events</h1>
+          <p className="text-sm text-text-secondary">
+            All events received via POST /api/v1/events, filterable by status and
+            event type.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setReloadTick((n) => n + 1)}
+            className="border border-border bg-surface px-2.5 py-1 text-xs text-text-secondary hover:border-accent hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSendForm((v) => !v)}
+            className="border border-border bg-surface px-2.5 py-1 text-xs text-text-primary hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            {showSendForm ? "Hide form" : "+ Send event"}
+          </button>
+        </div>
       </header>
+
+      {showSendForm && (
+        <SendEventForm
+          onCreated={() => {
+            setPage(1);
+            setReloadTick((n) => n + 1);
+          }}
+        />
+      )}
 
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-xs text-text-secondary">
